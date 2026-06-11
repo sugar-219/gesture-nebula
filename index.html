@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="一个由手势控制、可旋转与坍缩的蓝紫色三维粒子星球。"
+    />
+    <link rel="icon" href="/assets/blank-favicon.svg?v=1" type="image/svg+xml" />
+    <link rel="shortcut icon" href="/assets/blank-favicon.svg?v=1" />
+    <title>星核感应 · Gesture Planet</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <main class="experience">
+      <div id="scene" aria-hidden="true"></div>
+      <div class="cosmos-decor" aria-hidden="true">
+        <span class="deep-stars"></span>
+        <span class="far-nebula"></span>
+        <span class="galaxy-band"></span>
+        <span class="cosmic-dust"></span>
+        <span class="star-cluster cluster-one"></span>
+        <span class="star-cluster cluster-two"></span>
+        <span class="star-cluster cluster-three"></span>
+        <span class="nebula-cloud cloud-one"></span>
+        <span class="nebula-cloud cloud-two"></span>
+        <span class="star-flare flare-one"></span>
+        <span class="star-flare flare-two"></span>
+        <span class="star-flare flare-three"></span>
+        <span class="star-flare flare-four"></span>
+      </div>
+      <div class="atmosphere" aria-hidden="true"></div>
+      <div class="grain" aria-hidden="true"></div>
+
+      <header class="masthead">
+        <div class="brand">
+          <span class="brand-mark"></span>
+          <div>
+            <p class="eyebrow">GESTURE PLANET / 05</p>
+            <h1>星核感应</h1>
+          </div>
+        </div>
+        <div class="status" id="status">
+          <span class="status-dot"></span>
+          <span id="statusText">鼠标感应中</span>
+        </div>
+      </header>
+
+      <section class="intro" id="intro">
+        <p class="intro-kicker">用手势触碰一颗星球</p>
+        <p class="intro-copy">
+          移动、握拳、食指、点赞、剪刀手。五种动作唤醒一颗拥有极光、日冕与双星轨道的粒子星球。
+        </p>
+      </section>
+
+      <aside class="controls">
+        <button class="primary-button" id="cameraButton" type="button">
+          <span class="button-orbit" aria-hidden="true"></span>
+          <span id="cameraLabel">启用手势</span>
+        </button>
+        <button class="text-button" id="previewButton" type="button" disabled>
+          显示摄像头
+        </button>
+      </aside>
+
+      <div class="gesture-hint" id="gestureHint">
+        <span class="hint-index">LIVE</span>
+        <div>
+          <p>当前感应</p>
+          <strong id="gestureName">移动鼠标 · 旋转星球</strong>
+        </div>
+      </div>
+
+      <div class="gesture-guide" aria-label="手势效果演示">
+        <button type="button" data-gesture="move"><b>01</b>移动</button>
+        <button type="button" data-gesture="fist"><b>02</b>握拳</button>
+        <button type="button" data-gesture="point"><b>03</b>食指</button>
+        <button type="button" data-gesture="thumb"><b>04</b>点赞</button>
+        <button type="button" data-gesture="victory"><b>05</b>剪刀手</button>
+      </div>
+
+      <div class="camera-panel" id="cameraPanel" hidden>
+        <video id="cameraVideo" playsinline muted></video>
+        <div class="camera-label">LOCAL VISION</div>
+      </div>
+
+      <p class="privacy-note">影像仅在此设备中处理</p>
+    </main>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

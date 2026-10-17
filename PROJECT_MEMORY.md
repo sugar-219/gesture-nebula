@@ -1,18 +1,18 @@
-# 项目记忆：星核感应
+# 项目记忆：星核感应手势粒子交互系统 V1.0
 
-最后更新：2026-06-11
+最后更新：2026-08-11
 
 ## 1. 项目定位
 
-这是一个离线运行的浏览器手势交互作品。画面使用 Three.js/WebGL
-绘制蓝紫色宇宙粒子星体，使用本地 MediaPipe 模型识别电脑摄像头中的手势。
+这是一个可离线运行的浏览器端三维手势粒子交互软件。画面使用 Three.js/WebGL 绘制蓝紫宇宙风格粒子星体，使用本地 MediaPipe 模型识别电脑摄像头中的手势。
 
 核心目标：
 
-- 视觉上柔和、梦幻、有宇宙尺度感，同时保持足够震撼。
+- 视觉方向为蓝紫宇宙、柔和梦幻、具有三维尺度感。
+- 关键动作需要有冲击力，但不能依赖过曝、粒子堆积或遮挡界面实现。
 - 手势切换必须顺滑，不能突然变色或瞬间跳变。
-- 摄像头影像只在本机浏览器处理，不上传。
-- 断网时仍可运行。
+- 摄像头影像只在本机浏览器中处理，不上传。
+- 项目正常运行时不依赖外网。
 - 未启用摄像头时，可以点击右侧五个状态按钮预览效果。
 
 ## 2. 启动方式
@@ -36,13 +36,13 @@ npm run dev
 - `index.html`：页面结构。
 - `src/style.css`：界面和宇宙背景。
 - `src/main.js`：按钮、鼠标、摄像头开关和状态衔接。
-- `src/gestureTracking.js`：MediaPipe 初始化、识别稳定和坐标平滑。
+- `src/gestureTracking.js`：MediaPipe 初始化、识别稳定帧和坐标平滑。
 - `src/gestureDefinitions.js`：手势名称与视觉状态映射。
 - `src/particles.js`：Three.js 场景、粒子、着色器和全部状态动画。
-- `server.js`：本地静态服务器，默认端口 `5173`。
-- `vendor/`：本地 Three.js 和 MediaPipe 运行库。
-- `assets/mediapipe/gesture_recognizer.task`：本地手势模型。
+- `server.js`：本地静态资源服务器，默认端口 `5173`。
 - `scripts/build.js`：生成可重新创建的 `dist/`。
+- `vendor/`：本地 Three.js 和 MediaPipe 运行库。
+- `assets/mediapipe/gesture_recognizer.task`：本地手势识别模型。
 
 页面运行时直接读取 `vendor/` 和 `assets/`，不读取 `node_modules/`。
 
@@ -57,7 +57,7 @@ npm run dev
 ### 握拳：引力坍缩
 
 - 主球缩小、中心减弱。
-- 周围形成大尺度红紫引力旋涡。
+- 周围形成大尺度红紫引力漩涡。
 - 重点是宏观漩涡，不是明亮的中心小球。
 
 ### 食指向上：星群裂变
@@ -79,7 +79,7 @@ npm run dev
 
 - 金白色恒星状态。
 - 出现旋转日冕和暖色能量层。
-- 与食指状态必须在形态和运动逻辑上有明显区别。
+- 与食指状态必须在形态和运动逻辑上明显不同。
 
 ### 剪刀手：双星共振
 
@@ -120,7 +120,7 @@ npm run dev
 
 ## 7. 开发注意事项
 
-- 修改后至少执行：
+修改后至少执行：
 
 ```powershell
 node --check src/particles.js
@@ -128,35 +128,62 @@ node --check src/main.js
 node --check src/gestureTracking.js
 ```
 
-- 需要发布目录时执行：
+涉及发布目录时执行：
 
 ```powershell
 npm run build
 ```
 
-- 页面修改后浏览器可能缓存旧脚本，使用 `Ctrl+F5` 强制刷新。
-- 调整食指状态时重点检查：
-  - 主星是否完全消失。
-  - 爆发是否有坍缩、停顿、冲击壳和高速过冲。
-  - 七星是否持续运动。
-  - 七星是否重叠或离得过远。
-- 不要重新加入已删除的极轴喷流、量子切片和硬椭圆轨道方案。
-- 不要把 `dist/` 当作源码修改；源码以根目录的 `index.html`、
-  `src/`、`vendor/` 和 `assets/` 为准。
+页面修改后浏览器可能缓存旧脚本，使用 `Ctrl+F5` 强制刷新。
 
-## 8. 文件清理状态
+调整食指状态时重点检查：
 
-以下内容不参与当前页面运行，可以删除：
+- 主星是否完全消失。
+- 爆发是否有坍缩、停顿、冲击壳和高速过冲。
+- 七星是否持续运动。
+- 七星是否重叠或离得过远。
 
-- `.npm-cache/`
+不要重新加入已删除的极轴喷流、量子切片和硬椭圆轨道方案。
+
+不要把 `dist/` 当作源码修改；源码以根目录的 `index.html`、`src/`、`server.js`、`scripts/`、`assets/` 和 `vendor/` 为准。
+
+## 8. 软著申请整理口径
+
+拟申请软件名称：
+
+```text
+星核感应手势粒子交互系统 V1.0
+```
+
+自研代码范围：
+
+- `index.html`
+- `src/`
+- `server.js`
+- `scripts/build.js`
+- `README.md`
+- `PROJECT_MEMORY.md`
+- `启动星云.cmd`
+
+不作为原创源代码提交：
+
+- `vendor/`
+- `assets/mediapipe/gesture_recognizer.task`
 - `node_modules/`
-- `dist/`（需要时可通过 `npm run build` 重建）
-- 空的 `tests/`
+- `.npm-cache/`
+- `dist/`
+- `.git/`
+- `.claude/`
+- `outputs/`
+- `tests/`
+- `LICENSE`
 
-三份旧开发记录 `findings.md`、`progress.md`、`task_plan.md`
-已于 2026-06-11 删除。
+说明：
 
-大型目录删除曾被桌面权限审查超时拦截，因此目前可能仍在项目中。
+- `vendor/`、`assets/mediapipe/` 是运行依赖和模型资源，不应表述为原创代码。
+- `dist/` 是构建产物，可通过 `npm run build` 重新生成。
+- `node_modules/` 与 `.npm-cache/` 是依赖安装和缓存目录。
+- `LICENSE` 是否保留取决于后续是否准备开源，不建议作为软著申请材料提交。
 
 ## 9. 后续优化优先级
 

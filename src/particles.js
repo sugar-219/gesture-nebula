@@ -5,6 +5,7 @@ const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 const vertexShader = `
   uniform float uTime;
   uniform float uPointScale;
+  uniform float uViewportScale;
   uniform float uExpansion;
   uniform float uFocus;
   uniform float uVictoryStrength;
@@ -56,7 +57,8 @@ const vertexShader = `
     float storm = pow(max(dot(direction, stormCenter), 0.0), 18.0);
     float rift = pow(max(dot(direction, riftCenter), 0.0), 24.0);
     vFeature = storm + rift * 0.7;
-    gl_PointSize = aSize * twinkle * (uPointScale / -mvPosition.z);
+    float worldScale = length(modelMatrix[0].xyz);
+    gl_PointSize = aSize * twinkle * (uPointScale / -mvPosition.z) * worldScale * uViewportScale;
     gl_Position = projectionMatrix * mvPosition;
   }
 `;
@@ -65,6 +67,7 @@ const fragmentShader = `
   uniform vec3 uBlue;
   uniform vec3 uViolet;
   uniform float uOpacity;
+  uniform float uSurfaceDeform;
   varying float vGlow;
   varying float vShade;
   varying float vRim;
@@ -80,6 +83,8 @@ const fragmentShader = `
     color += mix(uBlue, vec3(1.0), 0.62) * vFeature * 0.72;
     float alpha =
       (halo * (0.34 + vRim * 0.18 + vFeature * 0.2) + core) * uOpacity;
+    // 表面掠射角处粒子叠加最多，压低边缘亮度并保留独立光点。
+    alpha *= 1.0 - uSurfaceDeform * smoothstep(0.2, 1.0, vRim) * 0.72;
     if (alpha < 0.012) discard;
     gl_FragColor = vec4(color, alpha);
   }
@@ -190,6 +195,7 @@ function createPointMaterial(options = {}) {
       uOpacity: { value: options.opacity ?? 0.8 },
       uTime: { value: 0 },
       uPointScale: { value: options.pointScale ?? 52 },
+      uViewportScale: { value: 1 },
       uExpansion: { value: 1 },
       uFocus: { value: 0 },
       uVictoryStrength: { value: 0 },
@@ -223,6 +229,8 @@ export class Nebula {
     });
     this.renderer.setClearColor(0x010107, 0);
     this.maxPixelRatio = Math.min(window.devicePixelRatio, 1.8);
+    this.quality = "auto";
+    this.motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
     this.pixelRatio = Math.min(this.maxPixelRatio, 1.65);
     this.renderer.setPixelRatio(this.pixelRatio);
     container.appendChild(this.renderer.domElement);
@@ -236,6 +244,9 @@ export class Nebula {
     this.targetRotation = new THREE.Vector2(0.08, 0);
     this.rotation = new THREE.Vector2(0.08, 0);
     this.rotationMomentum = new THREE.Vector2();
+    this.planetSpinAngle = 0;
+    this.animationTime = 0;
+    this.motionTime = 0;
     this.targetExpansion = 1;
     this.expansion = 1;
     this.targetScale = 1;
@@ -247,6 +258,14 @@ export class Nebula {
     this.mode = "move";
     this.lastMode = "move";
     this.pointEffectStartedAt = -10;
+    this.pointCollapse = 0;
+    this.pointSplit = 0;
+    this.pointBurstAmount = 0;
+    this.pointEntryCollapse = 0;
+    this.pointEntrySplit = 0;
+    this.pointFreshEntry = true;
+    this.pointShellStartedAt = -10;
+    this.pointShellOpacity = 0;
     this.modeWeights = {
       fist: 0,
       point: 0,
@@ -443,7 +462,7 @@ export class Nebula {
       blue: "#50c9ff",
       violet: "#bd78ff",
       opacity: 0.92,
-      pointScale: 52,
+      pointScale: 38,
       surface: true,
     });
     this.surfacePoints = new THREE.Points(
@@ -588,16 +607,16 @@ export class Nebula {
     for (let i = 0; i < vortexCount; i += 1) {
       const arm = i % 4;
       const progress = Math.pow(Math.random(), 0.72);
-      const radius = 1.55 + progress * 5.25;
+      const radius = 1.55 + progress * 5.25 + randomGaussian() * 0.09;
       const angle =
         progress * 6.4 +
-        arm * (TAU / 4) +
-        randomGaussian() * (0.05 + progress * 0.055);
-      const spread = 0.025 + progress * 0.065;
+        arm * (TAU / 4) + Math.sin(progress * 8 + arm) * 0.13 +
+        randomGaussian() * (0.07 + progress * 0.09);
+      const spread = 0.04 + progress * 0.1;
       const i3 = i * 3;
 
       vortexPositions[i3] = Math.cos(angle) * radius;
-      vortexPositions[i3 + 1] = randomGaussian() * spread;
+      vortexPositions[i3 + 1] = randomGaussian() * spread + Math.sin(angle * 2 + progress * 3) * progress * 0.16;
       vortexPositions[i3 + 2] = Math.sin(angle) * radius;
       vortexSizes[i] = 0.6 + progress * 1.35 + Math.random() * 0.85;
       vortexGlows[i] = 0.4 + progress * 0.6;
@@ -643,16 +662,19 @@ export class Nebula {
     const haloPhases = new Float32Array(haloCount);
 
     for (let i = 0; i < haloCount; i += 1) {
-      const angle = Math.random() * TAU;
-      const layer = i % 3;
-      const radius = 3.05 + layer * 0.28 + randomGaussian() * 0.09;
+      const arc = i % 5;
+      const progress = Math.random();
+      const angle = arc * 1.24 + progress * (0.42 + (arc % 3) * 0.09);
+      const arch = Math.pow(Math.sin(progress * Math.PI), 0.8);
+      const radius = 2.67 + arch * (0.32 + (arc % 3) * 0.13);
+      const inclination = Math.sin(arc * 2.1) * 0.32;
       const i3 = i * 3;
 
-      haloPositions[i3] = Math.cos(angle) * radius;
-      haloPositions[i3 + 1] = randomGaussian() * (0.055 + layer * 0.025);
-      haloPositions[i3 + 2] = Math.sin(angle) * radius;
-      haloSizes[i] = 0.5 + Math.random() * 1.35;
-      haloGlows[i] = 0.18 + layer * 0.27 + Math.random() * 0.18;
+      haloPositions[i3] = Math.cos(angle) * radius + randomGaussian() * 0.045;
+      haloPositions[i3 + 1] = Math.sin(angle) * radius + randomGaussian() * 0.045;
+      haloPositions[i3 + 2] = Math.sin(angle) * inclination + randomGaussian() * 0.08;
+      haloSizes[i] = 0.4 + Math.random() * 1.05;
+      haloGlows[i] = 0.18 + arch * 0.55 + Math.random() * 0.18;
       haloPhases[i] = Math.random() * TAU;
     }
 
@@ -683,21 +705,8 @@ export class Nebula {
       haloGeometry,
       this.solarHaloMaterial,
     );
-    this.solarHalo.rotation.set(1.02, 0.16, -0.22);
-    this.planetControl.add(this.solarHalo);
-
-    this.corona = new THREE.Mesh(
-      new THREE.SphereGeometry(3.08, 28, 20),
-      new THREE.MeshBasicMaterial({
-        color: 0xffc75d,
-        transparent: true,
-        opacity: 0,
-        wireframe: true,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      }),
-    );
-    this.planetControl.add(this.corona);
+    this.solarHalo.rotation.set(0.12, 0.08, -0.22);
+    this.planetScene.add(this.solarHalo);
 
     const burstCount = 2200;
     const burstPositions = new Float32Array(burstCount * 3);
@@ -796,44 +805,44 @@ export class Nebula {
 
     const fragmentSpecs = [
       {
-        anchor: [2.28, 0.15, -0.22],
-        scale: 0.78,
+        anchor: [-0.2, 0.15, 1.15],
+        scale: 0.46,
         blue: "#59f0ff",
         violet: "#327dff",
       },
       {
-        anchor: [1.34, 1.72, 0.32],
-        scale: 0.65,
+        anchor: [1.15, 2.0, -1.1],
+        scale: 0.55,
         blue: "#7ba6ff",
         violet: "#5941ff",
       },
       {
-        anchor: [-0.48, 1.98, -0.16],
-        scale: 0.72,
+        anchor: [-1.1, 1.95, 0.5],
+        scale: 0.76,
         blue: "#b49aff",
         violet: "#7445dc",
       },
       {
-        anchor: [-2.05, 0.88, 0.28],
-        scale: 0.8,
+        anchor: [-2.3, -0.15, -0.85],
+        scale: 0.66,
         blue: "#ff91e8",
         violet: "#c33dba",
       },
       {
-        anchor: [-1.9, -1.3, -0.28],
-        scale: 0.68,
+        anchor: [-1.15, -2.0, 0.9],
+        scale: 0.58,
         blue: "#fff2a8",
         violet: "#ffb43d",
       },
       {
-        anchor: [-0.25, -2.15, 0.22],
-        scale: 0.76,
+        anchor: [1.15, -1.85, -0.7],
+        scale: 0.85,
         blue: "#ffb48b",
         violet: "#ff5574",
       },
       {
-        anchor: [1.55, -1.6, -0.14],
-        scale: 0.7,
+        anchor: [2.3, 0.2, 1.05],
+        scale: 0.48,
         blue: "#efffff",
         violet: "#72d9ff",
       },
@@ -890,9 +899,9 @@ export class Nebula {
       const phases = new Float32Array(count);
 
       for (let i = 0; i < count; i += 1) {
-        const coreParticle = i < count * 0.42;
+        const coreParticle = i < count * 0.28;
         const radius = coreParticle
-          ? Math.pow(Math.random(), 2.2) * 0.34
+          ? 0.06 + Math.pow(Math.random(), 0.65) * 0.3
           : 0.18 + Math.pow(Math.random(), 1.8) * 0.72;
         const theta = Math.random() * TAU;
         const phi = Math.acos(2 * Math.random() - 1);
@@ -902,7 +911,7 @@ export class Nebula {
         positions[i3 + 1] = radius * Math.cos(phi) * flatten;
         positions[i3 + 2] = radius * Math.sin(phi) * Math.sin(theta);
         sizes[i] = coreParticle
-          ? 1.4 + Math.random() * 3.1
+          ? 0.8 + Math.random() * 1.6
           : 0.5 + Math.random() * 1.8;
         glows[i] = coreParticle ? 0.15 + Math.random() * 0.35 : Math.random();
         phases[i] = Math.random() * TAU;
@@ -1020,8 +1029,8 @@ export class Nebula {
       };
     };
 
-    this.cyanBinary = makeBinaryStar("#d8fbff", "#24dfff", 0x40efff);
-    this.magentaBinary = makeBinaryStar("#ffe1fa", "#ff3dcc", 0xff48d8);
+    this.cyanBinary = makeBinaryStar("#7be9ff", "#24dfff", 0x40efff);
+    this.magentaBinary = makeBinaryStar("#f397df", "#ff3dcc", 0xff48d8);
 
     this.binaryXAxis = new THREE.Vector3(1, 0, 0);
     this.cyanTangent = new THREE.Vector3();
@@ -1120,7 +1129,13 @@ export class Nebula {
 
     if (mode !== this.lastMode) {
       if (mode === "fist") this.emitPulse("implode", 0xc477ff);
-      if (mode === "point") this.pointEffectStartedAt = this.clock.elapsedTime;
+      if (mode === "point") {
+        this.pointEffectStartedAt = this.animationTime;
+        this.pointEntryCollapse = this.pointCollapse;
+        this.pointEntrySplit = this.pointSplit;
+        this.pointFreshEntry = this.pointCollapse < 0.01 && this.pointSplit < 0.01;
+        if (this.pointFreshEntry) this.pointShellStartedAt = this.animationTime;
+      }
       if (mode === "thumb") this.emitPulse("awaken", 0xffd66e);
       if (mode === "victory") this.emitPulse("split", 0xff55dc);
       this.cameraKick =
@@ -1140,6 +1155,7 @@ export class Nebula {
   }
 
   emitPulse(type, color) {
+    if (this.motionPreference.matches) return;
     const geometry = new THREE.SphereGeometry(2.9, 20, 12);
     const material = new THREE.MeshBasicMaterial({
       color,
@@ -1205,7 +1221,11 @@ export class Nebula {
     if (!this.running) return;
 
     const delta = Math.min(this.clock.getDelta(), 0.05);
-    const elapsed = this.clock.elapsedTime;
+    this.animationTime += delta;
+    const reducedMotion = this.motionPreference.matches;
+    const motionDelta = delta * (reducedMotion ? 0.25 : 1);
+    this.motionTime += motionDelta;
+    const elapsed = this.motionTime;
     const motionBlend = smoothing(3.4, delta);
     const effectBlend = smoothing(3.2, delta);
     const colorBlend = smoothing(2.9, delta);
@@ -1253,103 +1273,106 @@ export class Nebula {
       material.uniforms.uVictoryStrength.value = victoryWeight;
     }
 
-    const pointAge = Math.max(0, elapsed - this.pointEffectStartedAt);
-    const collapseProgress =
-      this.mode === "point"
-        ? smoothStep01(pointAge / 0.36)
-        : pointWeight;
-    const burstLinear =
-      this.mode === "point"
-        ? THREE.MathUtils.clamp((pointAge - 0.48) / 0.38, 0, 1)
-        : pointWeight;
+    const pointAge = Math.max(0, this.animationTime - this.pointEffectStartedAt);
+    const collapseProgress = smoothStep01(pointAge / 0.36);
+    const burstLinear = THREE.MathUtils.clamp((pointAge - 0.48) / 0.38, 0, 1);
     const burstProgress = 1 - Math.pow(1 - burstLinear, 3);
-    const splitWeight =
-      this.mode === "point"
-        ? pointWeight * burstProgress
-        : pointWeight;
+    this.pointCollapse = this.mode === "point"
+      ? THREE.MathUtils.lerp(this.pointEntryCollapse, 1, collapseProgress)
+      : THREE.MathUtils.lerp(this.pointCollapse, 0, effectBlend);
+    this.pointSplit = this.mode === "point"
+      ? THREE.MathUtils.lerp(this.pointEntrySplit, 1, burstProgress)
+      : THREE.MathUtils.lerp(this.pointSplit, 0, effectBlend);
+    const splitWeight = this.pointSplit;
+    const burstAccent = this.pointFreshEntry && !reducedMotion ? 1 : 0;
+    this.pointBurstAmount = this.mode === "point" && burstAccent
+      ? Math.sin(burstLinear * Math.PI)
+      : THREE.MathUtils.lerp(this.pointBurstAmount, 0, effectBlend);
     const splitSpread =
       splitWeight +
-      Math.sin(burstLinear * Math.PI) * pointWeight * 0.38;
-    const collapseWeight =
-      this.mode === "point"
-        ? collapseProgress
-        : pointWeight;
+      this.pointBurstAmount * splitWeight * 0.38;
+    const collapseWeight = this.pointCollapse;
     const mainBodyScale = Math.max(0, 1 - collapseWeight * 1.08);
     const burstFlash =
       this.mode === "point"
-        ? Math.exp(-Math.pow((pointAge - 0.5) / 0.075, 2))
+        ? Math.exp(-Math.pow((pointAge - 0.5) / 0.075, 2)) * burstAccent
         : 0;
-    const burstShellProgress =
-      this.mode === "point"
-        ? THREE.MathUtils.clamp((pointAge - 0.47) / 0.62, 0, 1)
-        : 1;
+    const burstShellProgress = THREE.MathUtils.clamp(
+      (this.animationTime - this.pointShellStartedAt - 0.47) / 0.62, 0, 1,
+    );
     const burstShellEase = 1 - Math.pow(1 - burstShellProgress, 2);
     const burstShellOpacity =
       this.mode === "point"
-        ? Math.pow(Math.sin(burstShellProgress * Math.PI), 1.35)
+        ? Math.pow(Math.sin(burstShellProgress * Math.PI), 1.35) * (this.pointFreshEntry ? 1 : 0) * (reducedMotion ? 0.18 : 1)
         : 0;
     this.cameraKick = Math.min(this.cameraKick, -burstFlash * 0.24);
     this.cameraShake = Math.max(this.cameraShake, burstFlash * 0.085);
 
-    this.starburst.visible = burstShellOpacity > 0.008;
-    this.starburst.scale.setScalar(0.18 + burstShellEase * 4.55);
-    this.starburst.rotation.x = elapsed * 0.54;
-    this.starburst.rotation.y = -elapsed * 0.42;
-    this.starburstMaterial.uniforms.uTime.value = elapsed;
-    this.starburstMaterial.uniforms.uOpacity.value =
-      burstShellOpacity * pointWeight * 0.72;
+    this.pointShellOpacity = THREE.MathUtils.lerp(this.pointShellOpacity, burstShellOpacity, smoothing(20, delta));
+    this.starburst.visible = this.pointShellOpacity > 0.008;
+    if (this.starburst.visible) {
+      this.starburst.scale.setScalar(0.18 + burstShellEase * 4.55);
+      this.starburst.rotation.x = elapsed * 0.54;
+      this.starburst.rotation.y = -elapsed * 0.42;
+      this.starburstMaterial.uniforms.uTime.value = elapsed;
+      this.starburstMaterial.uniforms.uOpacity.value =
+        this.pointShellOpacity * pointWeight * 0.72;
+    }
 
     this.fragmentField.visible = splitWeight > 0.004;
-    this.fragmentField.rotation.x =
-      this.rotation.x * 0.18 + Math.sin(elapsed * 0.22) * 0.07;
-    this.fragmentField.rotation.y =
-      this.rotation.y * 0.1 +
-      Math.sin(elapsed * 0.16) * 0.1;
-    this.fragmentField.rotation.z =
-      elapsed * 0.105 + Math.sin(elapsed * 0.18) * 0.045;
+    if (this.fragmentField.visible) {
+      this.fragmentField.rotation.x =
+        0.06 + this.rotation.x * 0.035 + Math.sin(elapsed * 0.22) * 0.045;
+      this.fragmentField.rotation.y =
+        -0.05 + this.rotation.y * 0.025 +
+        Math.sin(elapsed * 0.16) * 0.05;
+      this.fragmentField.rotation.z =
+        elapsed * 0.105 + Math.sin(elapsed * 0.18) * 0.045;
 
-    for (let i = 0; i < this.starFragments.length; i += 1) {
-      const fragment = this.starFragments[i];
-      const driftX =
-        Math.sin(elapsed * (0.4 + i * 0.015) + fragment.phase) *
-        (0.09 + (i % 3) * 0.015) *
-        splitWeight;
-      const driftY =
-        Math.cos(elapsed * (0.46 + i * 0.012) + fragment.phase * 1.3) *
-        (0.075 + (i % 2) * 0.02) *
-        splitWeight;
-      const driftZ =
-        Math.sin(elapsed * (0.32 + i * 0.01) - fragment.phase) *
-        0.14 *
-        splitWeight;
-      const pulse =
-        1 +
-        Math.sin(elapsed * 1.6 + fragment.phase) * 0.035 * splitWeight +
-        Math.sin(burstLinear * Math.PI) * 0.2;
+      for (let i = 0; i < this.starFragments.length; i += 1) {
+        const fragment = this.starFragments[i];
+        const driftX =
+          Math.sin(elapsed * (0.4 + i * 0.015) + fragment.phase) *
+          (0.09 + (i % 3) * 0.015) *
+          splitWeight;
+        const driftY =
+          Math.cos(elapsed * (0.46 + i * 0.012) + fragment.phase * 1.3) *
+          (0.075 + (i % 2) * 0.02) *
+          splitWeight;
+        const driftZ =
+          Math.sin(elapsed * (0.32 + i * 0.01) - fragment.phase) *
+          0.28 *
+          splitWeight;
+        const pulse =
+          1 +
+          Math.sin(elapsed * 1.6 + fragment.phase) * 0.035 * splitWeight +
+          this.pointBurstAmount * 0.2;
 
-      fragment.group.position.set(
-        fragment.anchor.x * splitSpread + driftX,
-        fragment.anchor.y * splitSpread + driftY,
-        fragment.anchor.z * splitSpread + driftZ,
-      );
-      fragment.group.scale.setScalar(
-        fragment.scale * splitWeight * pulse,
-      );
-      fragment.particles.rotation.x =
-        elapsed * fragment.spin * (i % 2 === 0 ? 1 : -1);
-      fragment.particles.rotation.y =
-        -elapsed * (fragment.spin * 0.72) + fragment.phase;
-      fragment.material.uniforms.uTime.value = elapsed;
-      fragment.material.uniforms.uOpacity.value = THREE.MathUtils.lerp(
-        fragment.material.uniforms.uOpacity.value,
-        splitWeight * (0.62 + (i % 3) * 0.055),
-        effectBlend,
-      );
-      fragment.glow.material.opacity = THREE.MathUtils.lerp(
-        fragment.glow.material.opacity,
-        splitWeight * (0.09 + (i % 2) * 0.025),
-        effectBlend,
-      );
+        fragment.group.position.set(
+          fragment.anchor.x * splitSpread + driftX,
+          fragment.anchor.y * splitSpread + driftY,
+          fragment.anchor.z * splitSpread + driftZ,
+        );
+        fragment.group.scale.setScalar(
+          fragment.scale * splitWeight * pulse,
+        );
+        fragment.particles.rotation.x =
+          elapsed * fragment.spin * (i % 2 === 0 ? 1 : -1);
+        fragment.particles.rotation.y =
+          -elapsed * (fragment.spin * 0.72) + fragment.phase;
+        fragment.material.uniforms.uTime.value = elapsed;
+        fragment.material.uniforms.uOpacity.value = THREE.MathUtils.lerp(
+          fragment.material.uniforms.uOpacity.value,
+          splitWeight * (0.62 + (i % 3) * 0.055) *
+            (0.88 + fragment.group.position.z * 0.1),
+          effectBlend,
+        );
+        fragment.glow.material.opacity = THREE.MathUtils.lerp(
+          fragment.glow.material.opacity,
+          splitWeight * (0.09 + (i % 2) * 0.025),
+          effectBlend,
+        );
+      }
     }
 
     this.planetControl.rotation.x =
@@ -1360,11 +1383,16 @@ export class Nebula {
       pointWeight * 0.055 -
       thumbWeight * 0.025 +
       victoryWeight * 0.038;
+    this.planetSpinAngle += motionDelta * planetSpin;
     this.planetControl.rotation.y =
-      this.rotation.y + this.rotationMomentum.y * 0.24 + elapsed * planetSpin;
+      this.rotation.y + this.rotationMomentum.y * 0.24 + this.planetSpinAngle;
     this.planetControl.rotation.z = Math.sin(elapsed * 0.18) * 0.035;
     this.planetControl.visible = mainBodyScale > 0.006;
-    this.planetScene.scale.setScalar(this.baseScale * this.planetScale);
+    const effectRadius =
+      2.9 + fistWeight * 4.3 + pointWeight * 0.35 + victoryWeight * 2.0;
+    this.planetScene.scale.setScalar(
+      (this.baseScale / effectRadius) * this.planetScale,
+    );
     this.darkCore.scale.setScalar(
       Math.max(
         THREE.MathUtils.lerp(0.28, 0.14, fistWeight),
@@ -1389,6 +1417,10 @@ export class Nebula {
       (1 + fistWeight * 2.05) * mainBodyScale,
     );
 
+    if (reducedMotion) {
+      this.cameraKick = 0;
+      this.cameraShake = 0;
+    }
     this.cameraKick = THREE.MathUtils.lerp(
       this.cameraKick,
       0,
@@ -1413,22 +1445,22 @@ export class Nebula {
 
     this.innerDust.rotation.y = -elapsed * 0.11;
     this.innerDust.rotation.x = elapsed * 0.035;
-    this.atmospherePoints.rotation.y =
-      elapsed * (0.022 + pointWeight * 0.026 + victoryWeight * 0.014);
+    this.atmospherePoints.rotation.y +=
+      motionDelta * (0.022 + pointWeight * 0.026 + victoryWeight * 0.014);
     this.gridSphere.rotation.y = -elapsed * 0.035;
-    this.orbitParticles.rotation.z =
-      0.28 + elapsed * (0.085 + fistWeight * 0.48);
-    this.gravityVortex.rotation.y =
-      0.22 - elapsed * (0.08 + fistWeight * 0.46);
-    this.gravityVortex.scale.setScalar(1 + fistWeight * 0.18);
-    this.solarHalo.rotation.z = -0.22 + elapsed * 0.16;
-    const haloPulse = 1 + thumbWeight * (0.04 + Math.sin(elapsed * 2.8) * 0.025);
-    this.solarHalo.scale.setScalar(haloPulse);
+    this.orbitParticles.rotation.z += motionDelta * (0.085 + fistWeight * 0.48);
     this.solarHaloMaterial.uniforms.uOpacity.value = THREE.MathUtils.lerp(
       this.solarHaloMaterial.uniforms.uOpacity.value,
       thumbWeight * 0.5,
       effectBlend,
     );
+    this.solarHalo.visible = this.solarHaloMaterial.uniforms.uOpacity.value > 0.002;
+    if (this.solarHalo.visible) {
+      this.solarHalo.rotation.z = -0.22 + elapsed * 0.16;
+      const haloPulse = 1 + thumbWeight * (0.04 + Math.sin(elapsed * 2.8) * 0.025);
+      this.solarHalo.scale.setScalar(haloPulse);
+      this.solarHaloMaterial.uniforms.uTime.value = elapsed;
+    }
 
     const orbitScale =
       1 +
@@ -1455,84 +1487,88 @@ export class Nebula {
       fistWeight * 0.82,
       effectBlend,
     );
+    this.gravityVortex.visible = this.gravityMaterial.uniforms.uOpacity.value > 0.002;
+    if (this.gravityVortex.visible) {
+      this.gravityVortex.rotation.y -= motionDelta * (0.08 + fistWeight * 0.46);
+      this.gravityVortex.scale.setScalar(1 + fistWeight * 0.18);
+      this.gravityMaterial.uniforms.uTime.value = elapsed;
+    }
 
-    this.corona.material.opacity = THREE.MathUtils.lerp(
-      this.corona.material.opacity,
-      thumbWeight * (0.17 + Math.sin(elapsed * 3.2) * 0.04),
-      effectBlend,
-    );
-    this.corona.rotation.x = elapsed * 0.16;
-    this.corona.rotation.y = -elapsed * 0.22;
-    this.corona.scale.setScalar(1 + thumbWeight * 0.08);
+    const binaryVisible =
+      this.mode === "victory" ||
+      victoryWeight > 0.002 ||
+      this.cyanBinary.material.uniforms.uOpacity.value > 0.002;
+    this.cyanBinary.group.visible = binaryVisible;
+    this.magentaBinary.group.visible = binaryVisible;
+    if (binaryVisible) {
+      const satelliteAngle = elapsed * 0.92;
+      const satelliteX = Math.cos(satelliteAngle) * 4.5;
+      const satelliteY = Math.sin(satelliteAngle) * 4.15;
+      const satelliteZ = Math.sin(satelliteAngle) * 1.0;
+      this.cyanBinary.group.position.set(
+        satelliteX,
+        satelliteY,
+        satelliteZ,
+      );
+      this.magentaBinary.group.position.set(
+        -satelliteX,
+        -satelliteY,
+        -satelliteZ,
+      );
 
-    const satelliteAngle = elapsed * 0.92;
-    const satelliteRadius = 4.2;
-    const satelliteX = Math.cos(satelliteAngle) * satelliteRadius;
-    const satelliteY = Math.sin(satelliteAngle * 1.34) * 1.38;
-    const satelliteZ = Math.sin(satelliteAngle) * satelliteRadius;
-    this.cyanBinary.group.position.set(
-      satelliteX,
-      satelliteY,
-      satelliteZ,
-    );
-    this.magentaBinary.group.position.set(
-      -satelliteX,
-      -satelliteY,
-      -satelliteZ,
-    );
+      this.cyanTangent
+        .set(
+        -Math.sin(satelliteAngle) * 4.5,
+        Math.cos(satelliteAngle) * 4.15,
+        Math.cos(satelliteAngle) * 1.0,
+        )
+        .normalize();
+      this.magentaTangent.copy(this.cyanTangent).negate();
+      this.cyanBinary.tail.quaternion.setFromUnitVectors(
+        this.binaryXAxis,
+        this.cyanTangent,
+      );
+      this.magentaBinary.tail.quaternion.setFromUnitVectors(
+        this.binaryXAxis,
+        this.magentaTangent,
+      );
 
-    this.cyanTangent
-      .set(
-      -Math.sin(satelliteAngle),
-      Math.cos(satelliteAngle * 1.34) * 0.44,
-      Math.cos(satelliteAngle),
-      )
-      .normalize();
-    this.magentaTangent.copy(this.cyanTangent).negate();
-    this.cyanBinary.tail.quaternion.setFromUnitVectors(
-      this.binaryXAxis,
-      this.cyanTangent,
-    );
-    this.magentaBinary.tail.quaternion.setFromUnitVectors(
-      this.binaryXAxis,
-      this.magentaTangent,
-    );
-
-    for (const binary of [this.cyanBinary, this.magentaBinary]) {
-      binary.material.uniforms.uOpacity.value = THREE.MathUtils.lerp(
-        binary.material.uniforms.uOpacity.value,
-        victoryWeight * 0.76,
-        effectBlend,
-      );
-      binary.tailMaterial.uniforms.uOpacity.value = THREE.MathUtils.lerp(
-        binary.tailMaterial.uniforms.uOpacity.value,
-        victoryWeight * 0.42,
-        effectBlend,
-      );
-      binary.outerRing.material.opacity = THREE.MathUtils.lerp(
-        binary.outerRing.material.opacity,
-        victoryWeight * 0.5,
-        effectBlend,
-      );
-      binary.innerRing.material.opacity = THREE.MathUtils.lerp(
-        binary.innerRing.material.opacity,
-        victoryWeight * 0.34,
-        effectBlend,
-      );
-      binary.glow.material.opacity = THREE.MathUtils.lerp(
-        binary.glow.material.opacity,
-        victoryWeight * 0.52,
-        effectBlend,
-      );
-      binary.material.uniforms.uTime.value = elapsed;
-      binary.tailMaterial.uniforms.uTime.value = elapsed;
-      binary.particles.rotation.y += delta * 0.64;
-      binary.particles.rotation.z -= delta * 0.31;
-      binary.outerRing.rotation.z += delta * 1.5;
-      binary.innerRing.rotation.x -= delta * 1.1;
-      const binaryPulse =
-        0.82 + victoryWeight * (0.18 + Math.sin(elapsed * 4.8) * 0.06);
-      binary.group.scale.setScalar(binaryPulse);
+      for (const binary of [this.cyanBinary, this.magentaBinary]) {
+        binary.material.uniforms.uOpacity.value = THREE.MathUtils.lerp(
+          binary.material.uniforms.uOpacity.value,
+          victoryWeight * 0.62,
+          effectBlend,
+        );
+        binary.tailMaterial.uniforms.uOpacity.value = THREE.MathUtils.lerp(
+          binary.tailMaterial.uniforms.uOpacity.value,
+          victoryWeight * 0.42,
+          effectBlend,
+        );
+        binary.outerRing.material.opacity = THREE.MathUtils.lerp(
+          binary.outerRing.material.opacity,
+          victoryWeight * 0.5,
+          effectBlend,
+        );
+        binary.innerRing.material.opacity = THREE.MathUtils.lerp(
+          binary.innerRing.material.opacity,
+          victoryWeight * 0.34,
+          effectBlend,
+        );
+        binary.glow.material.opacity = THREE.MathUtils.lerp(
+          binary.glow.material.opacity,
+          victoryWeight * 0.3,
+          effectBlend,
+        );
+        binary.material.uniforms.uTime.value = elapsed;
+        binary.tailMaterial.uniforms.uTime.value = elapsed;
+        binary.particles.rotation.y += motionDelta * 0.64;
+        binary.particles.rotation.z -= motionDelta * 0.31;
+        binary.outerRing.rotation.z += motionDelta * 1.5;
+        binary.innerRing.rotation.x -= motionDelta * 1.1;
+        const binaryPulse =
+          0.82 + victoryWeight * (0.18 + Math.sin(elapsed * 4.8) * 0.06);
+        binary.group.scale.setScalar(binaryPulse);
+      }
     }
 
     this.planetGlow.scale.setScalar(
@@ -1563,18 +1599,21 @@ export class Nebula {
     const coreGlowBaseScale =
       1.55 - fistWeight * 0.4 + thumbWeight * 0.82;
     const coreGlowBaseOpacity =
-      0.22 + this.energy * 0.16 - fistWeight * 0.3 + thumbWeight * 0.14;
-    this.coreGlow.scale.setScalar(
+      0.22 + this.energy * 0.16 - fistWeight * 0.3 - thumbWeight * 0.1;
+    this.coreGlow.scale.setScalar(THREE.MathUtils.lerp(this.coreGlow.scale.x,
       this.mode === "point"
         ? 0.12 + burstFlash * 2.4
         : coreGlowBaseScale * (1 - pointWeight),
-    );
-    this.coreGlow.material.opacity =
+      effectBlend,
+    ));
+    this.coreGlow.material.opacity = THREE.MathUtils.lerp(this.coreGlow.material.opacity,
       this.mode === "point"
         ? burstFlash * 0.48
-        : Math.max(0, coreGlowBaseOpacity * (1 - pointWeight));
+        : Math.max(0, coreGlowBaseOpacity * (1 - pointWeight)),
+      effectBlend,
+    );
     this.gridSphere.material.opacity =
-      0.03 + this.energy * 0.03 + victoryWeight * 0.08;
+      (0.01 + this.energy * 0.008 + victoryWeight * 0.01) * (1 - thumbWeight * 0.9);
 
     const palette = this.palettes[this.mode] ?? this.palettes.move;
     this.surfaceMaterial.uniforms.uBlue.value.lerp(palette.blue, colorBlend);
@@ -1617,10 +1656,10 @@ export class Nebula {
     this.coreMaterial.uniforms.uEnergy.value = this.energy;
     this.coreMaterial.uniforms.uFistStrength.value = fistWeight;
     this.rimMaterial.uniforms.uOpacity.value =
-      0.28 + this.energy * 0.16 - fistWeight * 0.21 - pointWeight * 0.18;
+      0.12 + this.energy * 0.1 - fistWeight * 0.1 - pointWeight * 0.1;
 
     this.surfaceMaterial.uniforms.uOpacity.value =
-      (0.62 + this.energy * 0.18 - fistWeight * 0.45) *
+      (0.4 + this.energy * 0.18 - fistWeight * 0.26) *
       (1 - pointWeight * 0.86);
     this.innerMaterial.uniforms.uOpacity.value =
       (0.26 - fistWeight * 0.03) * (1 - pointWeight * 0.84);
@@ -1631,8 +1670,6 @@ export class Nebula {
     this.innerMaterial.uniforms.uTime.value = elapsed;
     this.atmosphereMaterial.uniforms.uTime.value = elapsed;
     this.orbitMaterial.uniforms.uTime.value = elapsed;
-    this.gravityMaterial.uniforms.uTime.value = elapsed;
-    this.solarHaloMaterial.uniforms.uTime.value = elapsed;
     this.starMaterial.uniforms.uTime.value = elapsed;
     this.stars.rotation.y = elapsed * 0.0015;
 
@@ -1649,8 +1686,9 @@ export class Nebula {
 
     const fps = (this.frameSampleCount * 1000) / duration;
     let nextPixelRatio = this.pixelRatio;
-    if (fps < 48 && this.pixelRatio > 1.15) {
-      nextPixelRatio = Math.max(1.15, this.pixelRatio - 0.12);
+    const minimumRatio = Math.min(0.75, this.maxPixelRatio);
+    if (fps < 48 && this.pixelRatio > minimumRatio) {
+      nextPixelRatio = Math.max(minimumRatio, this.pixelRatio - 0.12);
       this.fastFrameSamples = 0;
     } else if (fps > 58 && this.pixelRatio < this.maxPixelRatio) {
       this.fastFrameSamples += 1;
@@ -1670,10 +1708,30 @@ export class Nebula {
         this.container.clientHeight,
         false,
       );
+      this.updateDetail();
     }
 
     this.frameSampleStartedAt = now;
     this.frameSampleCount = 0;
+  }
+
+  setQuality(quality) {
+    this.quality = quality;
+    this.maxPixelRatio = Math.min(window.devicePixelRatio, quality === "low" ? 1 : 1.8);
+    this.pixelRatio = Math.min(this.maxPixelRatio, quality === "low" ? 0.85 : 1.65);
+    this.fastFrameSamples = 0;
+    this.frameSampleCount = 0;
+    this.frameSampleStartedAt = performance.now();
+    this.renderer.setPixelRatio(this.pixelRatio);
+    this.updateDetail();
+    this.resize();
+  }
+
+  updateDetail() {
+    const ratio = this.quality === "low" || this.pixelRatio <= 0.9 ? 0.6 : 1;
+    for (const points of [this.stars, this.innerDust, this.atmospherePoints, this.orbitParticles, this.gravityVortex]) {
+      points.geometry.setDrawRange(0, Math.floor(points.geometry.attributes.position.count * ratio));
+    }
   }
 
   resize() {
@@ -1682,10 +1740,28 @@ export class Nebula {
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(clientWidth, clientHeight, false);
 
-    this.baseScale = THREE.MathUtils.clamp(
-      Math.min(clientWidth / 1320, clientHeight / 820),
-      0.72,
-      1.18,
+    const bounds = document.querySelector(".scene-bounds");
+    const left = bounds.offsetLeft;
+    const top = bounds.offsetTop;
+    const width = bounds.offsetWidth;
+    const height = bounds.offsetHeight;
+    const right = left + width;
+    const bottom = top + height;
+    this.camera.setViewOffset(
+      clientWidth,
+      clientHeight,
+      clientWidth / 2 - (left + right) / 2,
+      clientHeight / 2 - (top + bottom) / 2,
+      clientWidth,
+      clientHeight,
     );
+    // 预留近侧粒子的透视放大和切换时的轻微镜头推进。
+    const worldHeight =
+      2 * this.targetCameraZ * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    this.baseScale = (Math.min(width, height) / clientHeight) * worldHeight * 0.48;
+    this.scene.traverse((object) => {
+      const viewportScale = object.material?.uniforms?.uViewportScale;
+      if (viewportScale) viewportScale.value = clientHeight / 900;
+    });
   }
 }

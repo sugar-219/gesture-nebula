@@ -7,6 +7,7 @@ import { resolveGesture } from "./gestureDefinitions.js";
 const WASM_ROOT = "/vendor/mediapipe/wasm";
 const MODEL_PATH = "/assets/mediapipe/gesture_recognizer.task";
 const DETECTION_INTERVAL_MS = 1000 / 24;
+const UNCERTAIN_HOLD_MS = 450;
 const REQUIRED_STABLE_FRAMES = {
   move: 4,
   fist: 3,
@@ -39,9 +40,20 @@ export class GestureTracker {
     this.recognizer = null;
     this.stream = null;
     this.running = false;
+    this.startId = 0;
+    this.animationFrame = 0;
+    this.handleTrackEnded = () => {
+      this.fail(new Error("摄像头连接已中断"));
+    };
     this.lastVideoTime = -1;
     this.lastDetectionAt = 0;
     this.lastSeenAt = 0;
+    this.resetGesture();
+  }
+
+  resetGesture() {
+    this.handVisible = false;
+    this.uncertainSince = null;
     this.pendingMode = "move";
     this.pendingFrames = 0;
     this.stableGesture = {
@@ -53,8 +65,10 @@ export class GestureTracker {
   }
 
   async start() {
+    const startId = ++this.startId;
     this.callbacks.onStatus("正在加载本地手势模型…");
     const vision = await FilesetResolver.forVisionTasks(WASM_ROOT);
+    if (startId !== this.startId) return;
     const options = {
       runningMode: "VIDEO",
       numHands: 1,
@@ -73,8 +87,9 @@ export class GestureTracker {
       },
     };
 
+    let recognizer;
     try {
-      this.recognizer = await GestureRecognizer.createFromOptions(vision, {
+      recognizer = await GestureRecognizer.createFromOptions(vision, {
         ...options,
         baseOptions: {
           modelAssetPath: MODEL_PATH,
@@ -82,9 +97,10 @@ export class GestureTracker {
         },
       });
     } catch (gpuError) {
+      if (startId !== this.startId) return;
       console.warn("GPU 手势识别初始化失败，切换 CPU。", gpuError);
       this.callbacks.onStatus("正在切换 CPU 手势识别…");
-      this.recognizer = await GestureRecognizer.createFromOptions(vision, {
+      recognizer = await GestureRecognizer.createFromOptions(vision, {
         ...options,
         baseOptions: {
           modelAssetPath: MODEL_PATH,
@@ -93,8 +109,14 @@ export class GestureTracker {
       });
     }
 
+    if (startId !== this.startId) {
+      recognizer.close();
+      return;
+    }
+    this.recognizer = recognizer;
+
     this.callbacks.onStatus("正在请求摄像头权限…");
-    this.stream = await navigator.mediaDevices.getUserMedia({
+    const stream = await navigator.mediaDevices.getUserMedia({
       video: {
         facingMode: "user",
         width: { ideal: 960 },
@@ -103,8 +125,21 @@ export class GestureTracker {
       audio: false,
     });
 
+    if (startId !== this.startId) {
+      for (const track of stream.getTracks()) track.stop();
+      return;
+    }
+    this.stream = stream;
+
     this.video.srcObject = this.stream;
     await this.video.play();
+    if (startId !== this.startId) return;
+    for (const track of this.stream.getVideoTracks()) {
+      if (track.readyState === "ended") {
+        throw new Error("摄像头连接已中断");
+      }
+      track.addEventListener("ended", this.handleTrackEnded);
+    }
     this.running = true;
     this.callbacks.onReady();
     this.detect();
@@ -137,7 +172,11 @@ export class GestureTracker {
 
   interpret(result) {
     const landmarks = result.landmarks[0];
-    if (!landmarks) return null;
+    if (!landmarks) {
+      this.pendingFrames = 0;
+      this.pendingMode = this.stableGesture.mode;
+      return null;
+    }
 
     const palmIndices = [5, 9, 13, 17];
     const palm = palmIndices.reduce(
@@ -158,17 +197,26 @@ export class GestureTracker {
 
     const category = result.gestures[0]?.[0];
     const categoryName = category?.categoryName;
-    const threshold = SCORE_THRESHOLDS[categoryName] ?? 1;
-    const mapped = resolveGesture(
-      (category?.score ?? 0) >= threshold ? categoryName : undefined,
-    );
-    const stable = this.stabilizeGesture(mapped);
+    const threshold = SCORE_THRESHOLDS[categoryName];
+    if (threshold !== undefined && category.score >= threshold) {
+      this.uncertainSince = null;
+      this.stabilizeGesture(resolveGesture(categoryName));
+    } else {
+      // 不把模糊帧当作张开手掌，也不让它计入连续确认帧。
+      this.pendingFrames = 0;
+      this.pendingMode = this.stableGesture.mode;
+      const now = performance.now();
+      this.uncertainSince ??= now;
+      if (now - this.uncertainSince >= UNCERTAIN_HOLD_MS) {
+        this.stableGesture = resolveGesture();
+      }
+    }
 
     return {
       x: this.smoothedX,
       y: this.smoothedY,
       score: category?.score ?? 0,
-      ...stable,
+      ...this.stableGesture,
     };
   }
 
@@ -183,36 +231,63 @@ export class GestureTracker {
     ) {
       this.lastVideoTime = this.video.currentTime;
       this.lastDetectionAt = now;
-      const result = this.recognizer.recognizeForVideo(this.video, now);
+      let result;
+      try {
+        result = this.recognizer.recognizeForVideo(this.video, now);
+      } catch (error) {
+        this.fail(error);
+        return;
+      }
       const gesture = this.interpret(result);
 
       if (gesture) {
         this.lastSeenAt = now;
+        this.handVisible = true;
         this.callbacks.onGesture(gesture);
-      } else if (now - this.lastSeenAt > 550) {
+      } else if (this.handVisible && now - this.lastSeenAt > 550) {
+        this.resetGesture();
         this.callbacks.onLost();
       }
     }
 
-    requestAnimationFrame(() => this.detect());
+    if (this.running) {
+      this.animationFrame = requestAnimationFrame(() => this.detect());
+    }
+  }
+
+  fail(error) {
+    if (!this.running) return;
+    this.stop();
+    this.callbacks.onError(error);
   }
 
   stop() {
+    this.startId += 1;
     this.running = false;
+    cancelAnimationFrame(this.animationFrame);
+    this.animationFrame = 0;
 
     if (this.stream) {
       for (const track of this.stream.getTracks()) {
+        track.removeEventListener("ended", this.handleTrackEnded);
         track.stop();
       }
     }
 
-    this.recognizer?.close();
+    const recognizer = this.recognizer;
     this.recognizer = null;
     this.stream = null;
     this.video.pause();
     this.video.srcObject = null;
     this.lastSeenAt = 0;
     this.lastDetectionAt = 0;
+    this.lastVideoTime = -1;
+    this.resetGesture();
+    try {
+      recognizer?.close();
+    } catch (error) {
+      console.warn("手势模型释放失败，摄像头已关闭。", error);
+    }
   }
 
   isActive() {

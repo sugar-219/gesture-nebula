@@ -2,6 +2,7 @@ const scene = document.querySelector("#scene");
 const cameraButton = document.querySelector("#cameraButton");
 const cameraLabel = document.querySelector("#cameraLabel");
 const previewButton = document.querySelector("#previewButton");
+const qualityButton = document.querySelector("#qualityButton");
 const cameraPanel = document.querySelector("#cameraPanel");
 const cameraVideo = document.querySelector("#cameraVideo");
 const status = document.querySelector("#status");
@@ -19,6 +20,8 @@ const mouseGestureNames = {
 let nebula = null;
 let tracker = null;
 let handTrackingActive = false;
+let cameraStarting = false;
+let cameraRequestId = 0;
 let pointerDown = false;
 let mouseMode = "move";
 let pointerPosition = { x: 0, y: 0 };
@@ -33,6 +36,7 @@ function setActiveGesture(mode) {
   document.body.dataset.mode = mode;
   for (const item of gestureItems) {
     item.classList.toggle("is-active", item.dataset.gesture === mode);
+    item.setAttribute("aria-pressed", String(item.dataset.gesture === mode));
   }
 }
 
@@ -64,14 +68,18 @@ function updateFromPointer(event) {
 }
 
 function stopCamera() {
+  cameraRequestId += 1;
+  cameraStarting = false;
   tracker?.stop();
   tracker = null;
   handTrackingActive = false;
+  pointerDown = false;
   cameraLabel.textContent = "启用手势";
   cameraButton.disabled = false;
   previewButton.disabled = true;
   previewButton.textContent = "显示摄像头";
   cameraPanel.hidden = true;
+  nebula?.resize();
   status.classList.remove("is-error");
   statusText.textContent = "鼠标感应中";
   setGestureGuideDisabled(false);
@@ -80,7 +88,7 @@ function stopCamera() {
 
 window.addEventListener("pointermove", updateFromPointer);
 window.addEventListener("pointerdown", (event) => {
-  if (event.target.closest("button")) return;
+  if (event.button !== 0 || !event.isPrimary || event.target.closest("button")) return;
   pointerDown = true;
   updateFromPointer(event);
 });
@@ -88,6 +96,18 @@ window.addEventListener("pointerup", (event) => {
   if (!pointerDown) return;
   pointerDown = false;
   updateFromPointer(event);
+});
+
+function cancelPointerInteraction() {
+  if (!pointerDown) return;
+  pointerDown = false;
+  applyMouseInteraction();
+}
+
+window.addEventListener("pointercancel", cancelPointerInteraction);
+window.addEventListener("blur", cancelPointerInteraction);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) cancelPointerInteraction();
 });
 
 for (const item of gestureItems) {
@@ -99,7 +119,7 @@ for (const item of gestureItems) {
 }
 
 cameraButton.addEventListener("click", async () => {
-  if (handTrackingActive || tracker?.isActive()) {
+  if (cameraStarting || handTrackingActive || tracker?.isActive()) {
     stopCamera();
     return;
   }
@@ -114,14 +134,19 @@ cameraButton.addEventListener("click", async () => {
     return;
   }
 
-  cameraButton.disabled = true;
+  const requestId = ++cameraRequestId;
+  cameraStarting = true;
+  cameraLabel.textContent = "取消启动";
 
   try {
     const callbacks = {
       onStatus(message) {
+        if (requestId !== cameraRequestId) return;
         statusText.textContent = message;
       },
       onReady() {
+        if (requestId !== cameraRequestId) return;
+        cameraStarting = false;
         handTrackingActive = true;
         cameraLabel.textContent = "关闭摄像头";
         cameraButton.disabled = false;
@@ -131,6 +156,7 @@ cameraButton.addEventListener("click", async () => {
         gestureName.textContent = "请将一只手放入镜头";
         setGestureGuideDisabled(true);
         cameraPanel.hidden = false;
+        nebula.resize();
         previewButton.textContent = "隐藏摄像头";
       },
       onGesture(gesture) {
@@ -147,17 +173,20 @@ cameraButton.addEventListener("click", async () => {
         gestureName.textContent = "移动手掌以开始识别";
         setActiveGesture("move");
       },
+      onError(error) {
+        stopCamera();
+        showError("手势识别已中断，可重新启用", error);
+      },
     };
 
     statusText.textContent = "正在启动精确手势识别…";
     const { GestureTracker } = await import("./gestureTracking.js");
+    if (requestId !== cameraRequestId) return;
     tracker = new GestureTracker(cameraVideo, callbacks);
     await tracker.start();
   } catch (error) {
-    tracker?.stop();
-    tracker = null;
-    handTrackingActive = false;
-    cameraButton.disabled = false;
+    if (requestId !== cameraRequestId) return;
+    stopCamera();
     let message = "手势识别启动失败";
     if (error.name === "NotAllowedError") {
       message = "摄像头权限未开启";
@@ -174,7 +203,16 @@ cameraButton.addEventListener("click", async () => {
 previewButton.addEventListener("click", () => {
   const willShow = cameraPanel.hidden;
   cameraPanel.hidden = !willShow;
+  nebula?.resize();
   previewButton.textContent = willShow ? "隐藏摄像头" : "显示摄像头";
+});
+
+qualityButton.addEventListener("click", () => {
+  if (!nebula) return;
+  const low = nebula.quality !== "low";
+  nebula.setQuality(low ? "low" : "auto");
+  qualityButton.textContent = low ? "画质：流畅" : "画质：自动";
+  qualityButton.setAttribute("aria-pressed", String(low));
 });
 
 async function startExperience() {
@@ -190,6 +228,7 @@ async function startExperience() {
       mode: "move",
     });
     nebula.animate();
+    qualityButton.disabled = false;
     setActiveGesture("move");
     setGestureGuideDisabled(false);
     cameraButton.disabled = false;

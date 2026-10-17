@@ -491,8 +491,8 @@ h1 {
 
 .intro {
   top: 42%;
-  left: clamp(24px, 7vw, 110px);
-  width: min(330px, calc(100vw - 48px));
+  left: clamp(24px, 4vw, 56px);
+  width: clamp(220px, 21vw, 300px);
   transform: translateY(-48%);
   animation: reveal 1.4s 0.15s both;
 }
@@ -503,6 +503,8 @@ h1 {
 }
 
 .intro-copy {
+  text-wrap: pretty;
+  line-break: strict;
   margin: 0;
   color: rgba(227, 224, 255, 0.58);
   font-family: "STSong", "SimSun", serif;
@@ -929,6 +931,283 @@ h1 {
   }
 }
 
+.phrase {
+  white-space: nowrap;
+}
+
+.scene-bounds {
+  position: absolute;
+  pointer-events: none;
+  left: calc(clamp(24px, 4vw, 56px) + clamp(220px, 21vw, 300px) + 24px);
+  right: 152px;
+  top: clamp(120px, 12vw, 170px);
+  bottom: clamp(140px, 16vw, 210px);
+}
+
+.quality-button {
+  display: block;
+  position: absolute;
+  z-index: 2;
+  left: clamp(24px, 4vw, 56px);
+  bottom: 108px;
+  font-size: 10px;
+}
+
+.camera-panel {
+  left: clamp(24px, 4vw, 56px);
+  right: auto;
+  top: calc(42% + 105px);
+}
+
+button:focus-visible {
+  outline: 2px solid #87c1ff;
+  outline-offset: 4px;
+}
+
+@media (max-width: 1100px), (max-height: 650px) {
+  .quality-button {
+    left: 24px;
+    bottom: 88px;
+  }
+  .masthead {
+    padding: 24px;
+  }
+  .intro {
+    top: 100px;
+    left: 24px;
+    width: calc(100% - 180px);
+    max-width: 650px;
+    transform: none;
+    animation-name: reveal-simple;
+  }
+  .intro-kicker {
+    margin-bottom: 10px;
+  }
+  .intro-copy {
+    font-size: 14px;
+    line-height: 1.85;
+  }
+  .scene-bounds {
+    left: 24px;
+    right: 152px;
+    top: 190px;
+    bottom: 120px;
+  }
+  .gesture-guide {
+    right: 24px;
+    top: calc(50% + 15px);
+  }
+  .controls {
+    right: 24px;
+    bottom: 28px;
+    gap: 16px;
+  }
+  .primary-button {
+    width: 64px;
+    height: 64px;
+    font-size: 11px;
+  }
+  .text-button {
+    display: block;
+  }
+  .camera-panel {
+    left: 24px;
+    top: 92px;
+    width: 112px;
+  }
+  .experience:has(.camera-panel:not([hidden])) .intro {
+    left: 156px;
+    width: calc(100% - 310px);
+  }
+  .gesture-hint {
+    left: 24px;
+    bottom: 32px;
+    max-width: calc(100% - 240px);
+  }
+  .privacy-note {
+    display: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .quality-button {
+    left: 20px;
+    bottom: 112px;
+  }
+  .status {
+    max-width: 130px;
+    font-size: 10px;
+    letter-spacing: 0.04em;
+  }
+  .status-dot {
+    flex-shrink: 0;
+  }
+  .intro {
+    top: 108px;
+    left: 20px;
+    width: calc(100% - 116px);
+  }
+  .scene-bounds {
+    left: 20px;
+    right: 94px;
+    top: 260px;
+    bottom: 154px;
+  }
+  .gesture-guide {
+    right: 10px;
+    top: calc(50% + 48px);
+  }
+  .controls {
+    right: 20px;
+    bottom: 26px;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .gesture-hint {
+    left: 20px;
+    bottom: 38px;
+    max-width: calc(100% - 132px);
+  }
+  .camera-panel {
+    left: 20px;
+    top: 108px;
+  }
+  .experience:has(.camera-panel:not([hidden])) .intro {
+    left: 148px;
+    width: calc(100% - 170px);
+  }
+  .experience:has(.camera-panel:not([hidden])) .intro-copy {
+    display: none;
+  }
+}
+
+@media (max-height: 500px) and (min-aspect-ratio: 1/1) {
+  .quality-button {
+    left: 20px;
+    bottom: 74px;
+  }
+  .masthead {
+    padding: 16px 20px;
+  }
+  .intro {
+    top: 86px;
+    left: 20px;
+    width: 130px;
+  }
+  .intro-kicker {
+    line-height: 1.8;
+    letter-spacing: 0.12em;
+  }
+  .intro-copy {
+    font-size: 12px;
+    line-height: 1.8;
+  }
+  .scene-bounds {
+    left: 170px;
+    right: 110px;
+    top: 84px;
+    bottom: 82px;
+  }
+  .gesture-guide {
+    right: 16px;
+    top: calc(50% - 3px);
+    gap: 2px;
+    padding: 5px;
+  }
+  .gesture-guide button {
+    min-height: 36px;
+    min-width: 58px;
+    padding: 0 8px;
+    font-size: 10px;
+  }
+  .gesture-guide b {
+    display: none;
+  }
+  .controls {
+    bottom: 22px;
+    right: 16px;
+    flex-direction: row;
+    gap: 16px;
+  }
+  .primary-button {
+    width: 96px;
+    height: 44px;
+    border-radius: 24px;
+  }
+  .button-orbit {
+    display: none;
+  }
+  .gesture-hint {
+    left: 20px;
+    bottom: 24px;
+    max-width: calc(100% - 240px);
+  }
+  .camera-panel {
+    left: 20px;
+    top: 148px;
+    width: 130px;
+  }
+  .experience:has(.camera-panel:not([hidden])) .intro {
+    left: 20px;
+    width: 130px;
+  }
+  .experience:has(.camera-panel:not([hidden])) .intro-copy {
+    display: none;
+  }
+}
+
+@media (max-height: 350px) and (min-aspect-ratio: 1/1) {
+  .gesture-guide button {
+    min-height: 30px;
+  }
+  .intro-copy {
+    display: none;
+  }
+  .camera-panel {
+    top: 130px;
+    width: 104px;
+  }
+}
+
+@media (max-width: 720px) and (max-height: 540px) and (max-aspect-ratio: 1/1) {
+  .intro {
+    top: 112px;
+  }
+  .intro-copy {
+    display: none;
+  }
+  .scene-bounds {
+    top: 210px;
+    bottom: 116px;
+  }
+  .gesture-guide {
+    top: calc(50% + 10px);
+  }
+  .controls {
+    flex-direction: row;
+    gap: 10px;
+    bottom: 22px;
+  }
+  .primary-button {
+    width: 64px;
+    height: 44px;
+    border-radius: 24px;
+  }
+  .button-orbit {
+    display: none;
+  }
+  .gesture-hint {
+    bottom: 24px;
+    max-width: calc(100% - 180px);
+  }
+  .hint-index {
+    display: none;
+  }
+  .quality-button {
+    bottom: 80px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -936,5 +1215,6 @@ h1 {
     scroll-behavior: auto !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

@@ -5,16 +5,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="一个由手势控制、可旋转与坍缩的蓝紫色三维粒子星球。"
+      content="星核感应手势粒子交互系统：一个可离线运行的蓝紫宇宙风格三维手势粒子交互软件。"
     />
     <link rel="icon" href="/assets/blank-favicon.svg?v=1" type="image/svg+xml" />
     <link rel="shortcut icon" href="/assets/blank-favicon.svg?v=1" />
-    <title>星核感应 · Gesture Planet</title>
+    <title>星核感应手势粒子交互系统 V1.0</title>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
     <main class="experience">
       <div id="scene" aria-hidden="true"></div>
+      <div class="scene-bounds" aria-hidden="true"></div>
       <div class="cosmos-decor" aria-hidden="true">
         <span class="deep-stars"></span>
         <span class="far-nebula"></span>
@@ -41,7 +42,7 @@
             <h1>星核感应</h1>
           </div>
         </div>
-        <div class="status" id="status">
+        <div class="status" id="status" role="status">
           <span class="status-dot"></span>
           <span id="statusText">鼠标感应中</span>
         </div>
@@ -50,7 +51,7 @@
       <section class="intro" id="intro">
         <p class="intro-kicker">用手势触碰一颗星球</p>
         <p class="intro-copy">
-          移动、握拳、食指、点赞、剪刀手。五种动作唤醒一颗拥有极光、日冕与双星轨道的粒子星球。
+          <span class="phrase">移动</span>、<span class="phrase">握拳</span>、<span class="phrase">食指</span>、<span class="phrase">点赞</span>、<span class="phrase">剪刀手</span>。五种动作触发<span class="phrase">旋转星球</span>、<span class="phrase">引力坍缩</span>、<span class="phrase">星群裂变</span>、<span class="phrase">日冕觉醒</span>与<span class="phrase">双星共振</span>。
         </p>
       </section>
 
@@ -86,6 +87,7 @@
       </div>
 
       <p class="privacy-note">影像仅在此设备中处理</p>
+      <button class="text-button quality-button" id="qualityButton" type="button" aria-pressed="false" disabled>画质：自动</button>
     </main>
 
     <script type="module" src="/src/main.js"></script>

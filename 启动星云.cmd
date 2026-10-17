@@ -16,19 +16,12 @@ echo Gesture Planet is starting...
 echo Keep this window open while using the page.
 echo.
 
-powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$c = @(Get-NetTCPConnection -LocalPort 5173 -State Listen -ErrorAction SilentlyContinue)[0]; if ($c) { $p = Get-Process -Id $c.OwningProcess -ErrorAction SilentlyContinue; if ($p -and $p.ProcessName -eq 'node') { Write-Host 'Closing the old local server...'; Stop-Process -Id $p.Id -Force; Start-Sleep -Milliseconds 500 } else { Write-Host 'Port 5173 is used by another application.'; exit 2 } }"
-if errorlevel 1 (
-  echo.
-  echo Unable to release port 5173.
-  echo.
-  pause
-  exit /b 1
-)
-
 node server.js --open
+set "SERVER_EXIT_CODE=%errorlevel%"
 
 echo.
 echo The local server has stopped.
-echo Exit code: %errorlevel%
+echo Exit code: %SERVER_EXIT_CODE%
 echo.
 pause
+exit /b %SERVER_EXIT_CODE%

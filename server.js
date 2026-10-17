@@ -22,8 +22,15 @@ const mimeTypes = {
 };
 
 const server = createServer((request, response) => {
-  const url = new URL(request.url, "http://localhost");
-  const pathname = decodeURIComponent(url.pathname);
+  let pathname;
+  try {
+    const url = new URL(request.url, "http://localhost");
+    pathname = decodeURIComponent(url.pathname);
+  } catch {
+    response.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" });
+    response.end("400 Bad Request");
+    return;
+  }
   const relativePath = pathname === "/" ? "index.html" : pathname.slice(1);
   const filePath = resolve(root, relativePath);
   const pathFromRoot = relative(root, filePath);
@@ -47,8 +54,9 @@ const server = createServer((request, response) => {
 });
 
 server.on("error", (error) => {
+  process.exitCode = 1;
   if (error.code === "EADDRINUSE") {
-    console.error(`端口 ${port} 已被占用，请关闭旧的启动窗口后重试。`);
+    console.error(`端口 ${port} 已被占用，现有程序未被关闭。请检查占用程序后重试。`);
     return;
   }
   console.error("本地服务启动失败：", error);

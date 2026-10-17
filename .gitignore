@@ -7,6 +7,9 @@ dist/
 # 缓存
 .npm-cache/
 
+# 本地申请材料、演示文稿与整理记录
+本地资料/
+
 # Claude Code 本地配置
 .claude/
 
